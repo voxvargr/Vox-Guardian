@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+vendor-repos/
+outputs/
+*.pid
+build-log.txt
+*.jks
+*.keystore
+*.hprof

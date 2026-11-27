@@ -1,0 +1,7 @@
+Vox Guardian unifies defensive Bluetooth, Wi-Fi and connection awareness in one native Android application.
+
+Observe documented tracker advertisements, repeated device encounters and supported connection or system changes. Configure individual detection modules, trusted devices, approved access points and trusted locations. Inspect local history, evidence confidence, signal trends and scan diagnostics.
+
+Local-first operation, encrypted private history, no accounts, analytics, advertisements or proprietary runtime services. The app does not occupy Android's VPN slot. Optional read-only Shizuku/root neighbor diagnostics are separate from standard monitoring.
+
+This is an experimental development release. Radio observations do not prove stalking, malicious intent or active recording. Android can limit scanning and background execution. Hardware signatures and battery performance require controlled validation. Unsupported platform checks are labeled explicitly.
