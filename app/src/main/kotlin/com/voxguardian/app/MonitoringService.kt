@@ -19,6 +19,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.voxguardian.core.model.*
 import com.voxguardian.core.observation.AdaptiveScanScheduler
+import com.voxguardian.core.observation.SignatureDatabase
+import com.voxguardian.core.observation.WifiRemoteIdParser
+import com.voxguardian.core.model.RemoteIdBasicId
 import kotlinx.coroutines.*
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -324,6 +327,35 @@ class MonitoringService : Service() {
                 repo.observe(GuardianObservation(ObservationSource.WIFI, System.currentTimeMillis() - age,
                     address = repo.vault.pseudonym("wifi", r.BSSID), name = r.SSID?.take(100), rssi = r.level,
                     location = freshLocation(), attributes = mapOf("capabilities" to r.capabilities.take(200), "frequency" to r.frequency.toString())))
+                // DECISIONS: Wi-Fi beacon Remote ID (API 33+). Re-encoding is lossless for Basic ID
+                // content; beacon/ NAN reception depends on device and drone support; no proximity claim.
+                if (Build.VERSION.SDK_INT >= 33) {
+                    runCatching {
+                        val drones = mutableListOf<RemoteIdBasicId>()
+                        r.informationElements.forEach { ie ->
+                            drones += WifiRemoteIdParser.parseInformationElement(ie.id, ie.bytes)
+                        }
+                        if (drones.isNotEmpty()) {
+                            val messages = drones.take(9).map { d ->
+                                ByteArray(25).also { m ->
+                                    m[0] = (d.protocolVersion and 0x0f).toByte()
+                                    m[1] = ((d.idType shl 4) or d.aircraftType).toByte()
+                                    val id = d.identifier.toByteArray(Charsets.US_ASCII)
+                                    id.copyInto(m, 2, 0, minOf(20, id.size))
+                                }
+                            }
+                            // Single Basic ID: plain frame. Multiple: message-pack framing the
+                            // engine's RemoteIdParser accepts (header byte 0xf0, size 25, count).
+                            val encoded = if (messages.size == 1)
+                                byteArrayOf(0x0d, 0) + messages[0]
+                            else
+                                byteArrayOf(0x0d, 0, 0xf0.toByte(), 25, messages.size.toByte()) + messages.flatMap { it.toList() }.toByteArray()
+                            if (encoded.size <= 253) repo.observe(GuardianObservation(ObservationSource.BLE, System.currentTimeMillis() - age,
+                                address = repo.vault.pseudonym("wifi", r.BSSID), rssi = r.level,
+                                serviceData = mapOf(SignatureDatabase.uuid("fffa") to encoded), location = freshLocation()))
+                        }
+                    }.onFailure { diagnostic("A malformed drone advertisement was rejected", true) }
+                }
             }
             repo.update { it.copy(diagnostics = it.diagnostics.copy(wifiResults = it.diagnostics.wifiResults + fresh,
                 systemWifiBatches = it.diagnostics.systemWifiBatches + if (updated) 1 else 0,
