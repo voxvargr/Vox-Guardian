@@ -1,4 +1,4 @@
 @echo off
 cd /d "F:\Vox Guardian"
-call gradlew.bat assembleDebug testDebugUnitTest --console=plain > outputs\verify-after-codex.txt 2>&1
-echo VERIFY_EXIT=%ERRORLEVEL% >> outputs\verify-after-codex.txt
+call gradlew.bat :core-observation:testDebugUnitTest :app:testDebugUnitTest assembleDebug --console=plain > outputs\baseline-test-run.txt 2>&1
+echo TEST_EXIT=%ERRORLEVEL% >> outputs\baseline-test-run.txt

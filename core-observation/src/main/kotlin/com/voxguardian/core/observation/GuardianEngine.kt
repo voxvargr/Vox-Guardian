@@ -9,7 +9,8 @@ import kotlin.math.*
  * Following thresholds are independently implemented from AirGuard's documented time/location/count approach.
  * Address rotation is not merged using non-unique manufacturer/service fingerprints.
  */
-class GuardianEngine(private val signatures: SignatureDatabase = SignatureDatabase()) {
+class GuardianEngine(private val signatures: SignatureDatabase = SignatureDatabase(),
+                     private val baseline: LocationBaseline = LocationBaseline()) {
     private data class Sighting(val time: Long, val location: LocationFix?, val locationId: String?)
     private val inventory = LinkedHashMap<String, DeviceRecord>(256, .75f, true)
     private val sightings = mutableMapOf<String, MutableList<Sighting>>()
@@ -147,10 +148,23 @@ class GuardianEngine(private val signatures: SignatureDatabase = SignatureDataba
                 analyzeBluetooth(obs, device, old, config, candidates)
                 analyzeFollowing(obs, device, history, config, ModuleId.FOLLOWING, candidates)
                 val trustedSightings = history.filter { it.locationId != null && it.locationId == currentLocationId }
-                if (currentLocationId != null && trustedSightings.size >= 4 && now - trustedSightings.first().time >= 1_800_000L && !device.bonded) {
+                val placeId = currentLocationId
+                if (placeId != null && trustedSightings.size >= 4 && now - trustedSightings.first().time >= 1_800_000L && !device.bonded) {
+                    // Learn the baseline BEFORE classifying: this sighting is itself evidence.
+                    baseline.observe(placeId, key, now)
+                    val arrival = baseline.isNewArrival(placeId, key)
+                    val unknown = baseline.isUnknown(placeId, key)
+                    val baselineEvidence = baseline.summarizeForEvidence(placeId, key)
+                    val classification = when {
+                        unknown -> "Baseline cannot classify yet"
+                        arrival -> "New arrival at this place"
+                        else -> "Recurring presence here (familiarity is not trust)"
+                    }
                     candidates += event(obs, ModuleId.STATIONARY, "Persistent unfamiliar device at trusted place",
-                        "An untrusted device has appeared repeatedly here. This is persistent unfamiliar presence; no learned historical baseline or surveillance intent has been established.",
-                        listOf("${trustedSightings.size} independent sightings", "At least 30 minutes at this configured place", "Baseline learning does not grant trust"), Severity.LOW, key,
+                        "An untrusted device has appeared repeatedly here. " +
+                        "Classification uses a learned day-level baseline; it never grants trust or proves surveillance intent.",
+                        baselineEvidence + listOf("At least 30 minutes at this configured place",
+                        "Classification: $classification"), Severity.LOW, key,
                         ConfidenceScores(behavior = EvidenceClass.POSSIBLE))
                 }
             } else if (obs.source == ObservationSource.WIFI) {
