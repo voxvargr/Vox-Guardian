@@ -48,6 +48,9 @@ class SignatureDatabase(val rules: List<SignatureRule> = bundledRules(), val ver
 
     companion object {
         private const val AIRGUARD = "https://github.com/seemoo-lab/AirGuard/tree/d515c534be7aac370de33e7bae0136a7b995e0cf/app/src/main/java/de/seemoo/at_tracking_detection/database/models/device/types/"
+        private const val PIGTAIL_TRACKER = "https://github.com/benbaker76/Pigtail (src/BleTracker.cpp), MIT"
+        private const val PIGTAIL_GLASSES = "https://github.com/benbaker76/Pigtail (src/BleGlasses.cpp), MIT"
+        private const val BLEHOUND = "https://github.com/GH0ST3CH/BLE-Hound device classification, MIT"
         fun uuid(short: String) = "0000${short.lowercase()}-0000-1000-8000-00805f9b34fb"
         fun bundledRules(): List<SignatureRule> = listOf(
             SignatureRule("apple-airtag", "AirTag-compatible advertisement", "tracker", AIRGUARD + "AirTag.kt", "Apache-2.0", manufacturerId = 0x004c, payloadHex = "121910", maskHex = "ffff30", minimumLength = 27, confidence = EvidenceClass.PROBABLE),
@@ -58,7 +61,19 @@ class SignatureDatabase(val rules: List<SignatureRule> = bundledRules(), val ver
             SignatureRule("chipolo", "Chipolo service candidate", "tracker", AIRGUARD + "Chipolo.kt", "Apache-2.0", serviceUuid = uuid("fe33")),
             SignatureRule("pebblebee", "Pebblebee service candidate", "tracker", AIRGUARD + "PebbleBee.kt", "Apache-2.0", serviceUuid = uuid("fa25")),
             SignatureRule("samsung-smarttag", "Samsung tracker protocol candidate", "tracker", AIRGUARD + "SamsungTracker.kt", "Apache-2.0", serviceUuid = uuid("fd5a"), payloadHex = "10", maskHex = "f8", minimumLength = 12, confidence = EvidenceClass.PROBABLE),
-            SignatureRule("google-findhub", "Google Find Hub protocol candidate", "tracker", AIRGUARD + "GoogleFindMyNetwork.kt", "Apache-2.0", serviceUuid = uuid("feaa"), payloadHex = "40", maskHex = "fe", minimumLength = 22, confidence = EvidenceClass.PROBABLE)
+            SignatureRule("google-findhub", "Google Find Hub protocol candidate", "tracker", AIRGUARD + "GoogleFindMyNetwork.kt", "Apache-2.0", serviceUuid = uuid("feaa"), payloadHex = "40", maskHex = "fe", minimumLength = 22, confidence = EvidenceClass.PROBABLE),
+            // Samsung Find My Mobile service, distinct from fd5a SmartTag protocol (Pigtail, MIT)
+            SignatureRule("samsung-findmobile", "Samsung Find My Mobile service candidate", "tracker", PIGTAIL_TRACKER, "MIT", serviceUuid = uuid("fd69"), confidence = EvidenceClass.POSSIBLE),
+            // Meta Ray-Ban wearable; second Meta company id 0x058E documented in label (Pigtail, MIT)
+            SignatureRule("meta-glasses", "Meta Ray-Ban wearable candidate (second Meta company id 0x058E also documented)", "wearable", PIGTAIL_GLASSES, "MIT", manufacturerId = 0x01AB, confidence = EvidenceClass.POSSIBLE),
+            // EssilorLuxottica-family wearable (Pigtail, MIT)
+            SignatureRule("essilor-glasses", "EssilorLuxottica-family wearable candidate", "wearable", PIGTAIL_GLASSES, "MIT", manufacturerId = 0x0D53, confidence = EvidenceClass.POSSIBLE),
+            // Snap Spectacles wearable (Pigtail, MIT)
+            SignatureRule("snap-spectacles", "Snap Spectacles wearable candidate", "wearable", PIGTAIL_GLASSES, "MIT", manufacturerId = 0x03C2, confidence = EvidenceClass.POSSIBLE),
+            // Flipper-format multi-tool; presence alone is not malice (BLE-Hound, MIT)
+            SignatureRule("flipper-zero", "Flipper-format multi-tool candidate", "hardware", BLEHOUND, "MIT", namePrefix = "Flipper", confidence = EvidenceClass.POSSIBLE),
+            // Generic ESP32 dev board; name-only rules are capped to POSSIBLE by design (BLE-Hound, MIT)
+            SignatureRule("esp32-devboard", "ESP32 development board candidate", "hardware", BLEHOUND, "MIT", namePrefix = "ESP32", confidence = EvidenceClass.POSSIBLE)
         )
 
         fun validate(rules: List<SignatureRule>) {

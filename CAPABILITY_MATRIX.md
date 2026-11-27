@@ -15,7 +15,7 @@ Status describes this implementation, not the entire Android platform. **Partial
 | Find Hub family including supported Moto/Chipolo/Pebblebee | Experimental | FEAA plus protocol frame; generic family identification, not unsupported brand inference |
 | Samsung SmartTag / Tile / legacy Chipolo / Pebblebee | Experimental | Reviewed service/payload rules; limited models/firmware; no local hardware verification |
 | Unknown following / Wi-Fi following | Experimental | Independent sightings, minimum duration and three separated accurate locations; no false certainty about rotating addresses or coordination |
-| Stationary trusted-place anomaly | Experimental | Persistent untrusted identity/time threshold; no mature learned multi-day local baseline model |
+| Stationary trusted-place anomaly | Experimental | Learned multi-day day-level baseline classifies new-arrival vs recurring presence without granting trust; hardware validation still outstanding |
 | Glasses / recording-capable / suspicious hardware | Partial | Custom data-only evidence rules; no bundled hardware-verified glasses alert. Never claims active recording; generic board presence is not malicious |
 | Bluetooth bond / missing-key / capability checks | Partial | ACL/bond events and API36+ KEY_MISSING; cannot inspect encryption keys or authenticate spoofable fields |
 | Pairing / reconnect / HID / radio-state / burst awareness | Partial/experimental | Visible Android events and advertised HID; not complete pairing/profile/authentication visibility |

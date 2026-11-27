@@ -91,4 +91,26 @@ class SignatureAndSchedulerTest {
         assertEquals(60, AdaptiveScanScheduler.decide(ScanPolicy(), movement = Movement.WALKING).intervalSeconds)
         assertEquals(300, AdaptiveScanScheduler.decide(ScanPolicy(), movement = Movement.STATIONARY).intervalSeconds)
     }
+    @Test fun samsungFindMobileServiceMatches() {
+        val obs = GuardianObservation(ObservationSource.BLE, serviceUuids = setOf(SignatureDatabase.uuid("fd69")))
+        val identity = SignatureDatabase().classify(obs)!!
+        assertEquals("samsung-findmobile", identity.ruleId)
+        assertEquals("tracker", identity.category)
+    }
+    @Test fun glassesCompanyIdsMatchTheirFamilies() {
+        for ((id, company) in listOf("meta-glasses" to 0x01AB, "essilor-glasses" to 0x0D53, "snap-spectacles" to 0x03C2)) {
+            assertEquals(id, SignatureDatabase().classify(advertisement(byteArrayOf(0x01), company))?.ruleId)
+        }
+    }
+    @Test fun secondMetaCompanyIdIsDocumentedNotMatched() {
+        assertNull(SignatureDatabase().classify(advertisement(byteArrayOf(0x01), 0x058E)))
+    }
+    @Test fun flipperNamePrefixIsCaseInsensitive() {
+        // match() uses startsWith(ignoreCase = true), so lowercase names also match the rule prefix.
+        assertEquals("flipper-zero", SignatureDatabase().classify(GuardianObservation(ObservationSource.BLE, name = "Flipper Zero"))?.ruleId)
+        assertEquals("flipper-zero", SignatureDatabase().classify(GuardianObservation(ObservationSource.BLE, name = "flipper zero"))?.ruleId)
+    }
+    @Test fun unknownManufacturerDoesNotMatchGlasses() {
+        assertNull(SignatureDatabase().classify(advertisement(byteArrayOf(0x01), 0x1234)))
+    }
 }
