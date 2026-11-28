@@ -6,7 +6,7 @@ Research date: 2026-11-26. These are platform capabilities and implementation co
 
 Android 12 is API 31/32; 13 is 33; 14 is 34; 15 is 35; 16 is 36; 17 is 37. Android 17 is released. Sources: [API levels](https://developer.android.com/guide/topics/manifest/uses-sdk-element), [Android 17 announcement](https://developer.android.com/blog/posts/android-17-is-here).
 
-The local SDK is `F:\AndroidSdk`. Installed platforms found during research: 34, 35, 36, 37.0, 37.2. Images include 31, 36 and 37.0. `android-37.0/source.properties` identifies a non-preview API 37.0 platform. Java is `F:\Android\jbr`. The emulator executable is `F:\AndroidSdk\emulator\emulator.exe`. No ADB device was attached at initial inspection. An existing API36 AOSP AVD belongs to FootageManager; use a separate Guardian AVD for destructive tests.
+The local SDK has installed platforms 34, 35, 36, 37.0, 37.2. Images include 31, 36 and 37.0. `android-37.0/source.properties` identifies a non-preview API 37.0 platform. No ADB device was attached at initial inspection. An existing API36 AOSP AVD belonged to another project; use a separate Guardian AVD for destructive tests.
 
 Minimum SDK 31 is suitable. Compiling against 35 does not establish Android 17 compatibility; future OS runs and newer public event availability must be tested separately. An eventual target 37 change needs the new local-network runtime permission for active LAN operations. Do not request that permission while targeting <=36. Source: [local network protections](https://developer.android.com/privacy-and-security/local-network-permission).
 
