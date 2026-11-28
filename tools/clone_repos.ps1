@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Continue'
-Set-Location -LiteralPath 'F:\Vox Guardian'
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $projectRoot
 New-Item -ItemType Directory -Force -Path 'vendor-repos' | Out-Null
 $repos = @(
     'https://github.com/seemoo-lab/AirGuard',
@@ -9,7 +10,7 @@ $repos = @(
     'https://github.com/opendroneid/receiver-android',
     'https://github.com/RikkaApps/Shizuku-API'
 )
-$log = 'F:\Vox Guardian\vendor-repos\clone-log.txt'
+$log = Join-Path $projectRoot 'vendor-repos\clone-log.txt'
 foreach ($r in $repos) {
     $name = ($r -split '/')[-1] -replace '\.git$',''
     if (Test-Path -LiteralPath "vendor-repos\$name") {
