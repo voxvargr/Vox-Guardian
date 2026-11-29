@@ -88,8 +88,40 @@ class MonitoringService : Service() {
         return START_STICKY
     }
 
-    private fun battery(): Int? = runCatching {
-        registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { i ->
+    private var lastSystemEventKey: String = ""
+    private var lastSystemEventAt: Long = 0
+
+    /** Collapses duplicate system broadcasts (one adapter toggle fires several) into one observation. */
+    private fun systemEvent(kind: String, prev: Int, cur: Int, extra: String? = null) {
+        val key = "$kind:$prev->$cur"
+        val now = SystemClock.elapsedRealtime()
+        if (key == lastSystemEventKey && now - lastSystemEventAt < 2000L) { lastSystemEventAt = now; return }
+        lastSystemEventKey = key
+        lastSystemEventAt = now
+        repo.observe(GuardianObservation(ObservationSource.SYSTEM, event = kind,
+            attributes = buildMap { put("from", prev.toString()); put("to", cur.toString()); extra?.let { put("detail", it) } }))
+    }
+
+    /** Human-readable state names; consumed by export v2 (next chunk). */
+    @Suppress("unused")
+    private fun stateName(kind: String, value: Int): String = when (kind) {
+        "adapter_power" -> when (value) {
+            BluetoothAdapter.STATE_OFF -> "off"
+            BluetoothAdapter.STATE_TURNING_ON -> "turning on"
+            BluetoothAdapter.STATE_ON -> "on"
+            BluetoothAdapter.STATE_TURNING_OFF -> "turning off"
+            else -> "unknown"
+        }
+        "discoverability" -> when (value) {
+            BluetoothAdapter.SCAN_MODE_NONE -> "not discoverable"
+            BluetoothAdapter.SCAN_MODE_CONNECTABLE -> "connectable"
+            BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> "connectable and discoverable"
+            else -> "unknown"
+        }
+        else -> "unknown"
+    }
+
+    private fun battery(): Int? = runCatching {        registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { i ->
             val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
             if (scale > 0) i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / scale else null
         }
@@ -203,18 +235,31 @@ class MonitoringService : Service() {
         try {
             val s = scanner ?: bluetooth.adapter?.bluetoothLeScanner ?: return
             lastRegistration = System.currentTimeMillis()
+            scanning = true
+            scanStart = SystemClock.elapsedRealtime()
+            windowSeconds = seconds.coerceIn(3, 60)
+            // DECISIONS: stop timer is scheduled BEFORE the Wi-Fi request; a Wi-Fi failure
+            // can no longer leave an open BLE window. Overruns surface via statusMessage
+            // (lateWindows) rather than a diagnostics model change.
+            windowJob = scope.launch { delay(windowSeconds * 1000L); handler.post { stopWindow() } }
             s.startScan(emptyList(), ScanSettings.Builder().setScanMode(if (sweep) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER)
                 .setReportDelay(if (sweep) 0 else 5000).build(), activeCallback)
-            scanner = s; scanning = true; scanStart = SystemClock.elapsedRealtime()
+            scanner = s
             repo.update { it.copy(diagnostics = it.diagnostics.copy(supplementalScans = it.diagnostics.supplementalScans + 1, windowActive = true)) }
             if (sweep && System.currentTimeMillis() - lastWifiRequest > 120_000) {
                 lastWifiRequest = System.currentTimeMillis()
-                if (!wifi.startScan()) diagnostic("Wi-Fi scan request was throttled or unavailable; cached results remain visible", true)
+                runCatching {
+                    wifi.startScan()
+                }.onFailure {
+                    diagnostic("Wi-Fi scan request was throttled or unavailable; cached results remain visible, the window timer is unaffected", true)
+                }
             }
-            windowJob = scope.launch { delay(seconds.coerceIn(3, 60) * 1000L); handler.post { stopWindow() } }
         } catch (_: SecurityException) { diagnostic("Bluetooth or Wi-Fi permission was revoked", true) }
         catch (_: Exception) { diagnostic("Supplemental scan unavailable", true) }
     }
+
+    private var windowSeconds = 10
+    private var lateWindows = 0
 
     private fun stopWindow() {
         if (!scanning) return
@@ -222,6 +267,10 @@ class MonitoringService : Service() {
         catch (_: SecurityException) { /* Revocation is allowed; release local state below. */ }
         scanning = false
         val duration = SystemClock.elapsedRealtime() - scanStart
+        if (duration - windowSeconds * 1000L > 5_000L) {
+            lateWindows++
+            diagnostic("A supplemental scan window overran its configured length (total overruns: $lateWindows)")
+        }
         repo.update { it.copy(diagnostics = it.diagnostics.copy(scanMillis = it.diagnostics.scanMillis + duration, windowActive = false)) }
     }
 
@@ -240,10 +289,16 @@ class MonitoringService : Service() {
                     WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> readWifi(intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false))
                     WifiManager.NETWORK_STATE_CHANGED_ACTION -> readNetwork()
                     BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                        repo.observe(GuardianObservation(ObservationSource.SYSTEM, event = "adapter_state", attributes = mapOf("state" to intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1).toString())))
+                        val p = intent.getIntExtra(BluetoothAdapter.EXTRA_PREVIOUS_STATE, -1)
+                        val c = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)
+                        systemEvent("adapter_power", p, c)
                         handler.post { stopRadios(); registerPassive() }
                     }
-                    BluetoothAdapter.ACTION_SCAN_MODE_CHANGED -> repo.observe(GuardianObservation(ObservationSource.SYSTEM, event = "discoverability"))
+                    BluetoothAdapter.ACTION_SCAN_MODE_CHANGED -> {
+                        val p = intent.getIntExtra(BluetoothAdapter.EXTRA_PREVIOUS_STATE, -1)
+                        val c = intent.getIntExtra(BluetoothAdapter.EXTRA_SCAN_MODE, -1)
+                        systemEvent("discoverability", p, c)
+                    }
                     UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                         val d = intent.getParcelableExtra<android.hardware.usb.UsbDevice>(UsbManager.EXTRA_DEVICE)
                         repo.observe(GuardianObservation(ObservationSource.SYSTEM, name = d?.productName?.take(100), event = "usb_attached",
