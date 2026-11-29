@@ -72,7 +72,7 @@ class MonitoringService : Service() {
             if (repo.state.value.storageError != null) { stopSelf(); return@launch }
             repo.edit { it.copy(monitoringRequested = true) }
             repo.update { it.copy(monitoring = true, diagnostics = it.diagnostics.copy(startedAt = System.currentTimeMillis(), batteryStartPercent = battery(), batteryNowPercent = battery())) }
-            repo.onEvent = { event -> suspiciousUntil = System.currentTimeMillis() + repo.state.value.stored.config.scan.suspiciousTimeoutSeconds * 1000L; notifyEvent(event) }
+            repo.onEvent = { event -> if (event.severity.ordinal >= Severity.MEDIUM.ordinal) suspiciousUntil = System.currentTimeMillis() + repo.state.value.stored.config.scan.suspiciousTimeoutSeconds * 1000L; notifyEvent(event) } // Ordinary INFO/LOW findings never accelerate scanning
             handler.post { registerSources() }
             loop = launch { scanLoop() }
         }
@@ -146,9 +146,12 @@ class MonitoringService : Service() {
 
     private fun freshLocation(): LocationFix? = location?.takeIf { it.usable(System.currentTimeMillis()) }
 
-    private fun knownFilters(): List<ScanFilter> = listOf("feed", "fe33", "fa25", "fd5a", "feaa", "fffa").map {
+    // DECISIONS: must stay aligned with SignatureDatabase.bundledRules() service-UUID and manufacturer-ID
+    // rules; name-prefix rules (Flipper/ESP32) are deliberately absent — not hardware-filterable.
+    private fun knownFilters(): List<ScanFilter> = listOf("feed", "fe33", "fa25", "fd5a", "feaa", "fffa", "fd69").map {
         ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString("0000$it-0000-1000-8000-00805f9b34fb")).build()
-    } + ScanFilter.Builder().setManufacturerData(0x004c, byteArrayOf(0x12), byteArrayOf(0xff.toByte())).build()
+    } + ScanFilter.Builder().setManufacturerData(0x004c, byteArrayOf(0x12), byteArrayOf(0xff.toByte())).build() +
+        listOf(0x01AB, 0x0D53, 0x03C2).map { ScanFilter.Builder().setManufacturerData(it, byteArrayOf(), byteArrayOf()).build() }
 
     private fun registerPassive() {
         if (stopping || registered || !permission || SystemClock.elapsedRealtime() - lastPassiveAttempt < 30_000L) return
