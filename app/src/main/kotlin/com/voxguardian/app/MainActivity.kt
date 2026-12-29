@@ -266,7 +266,7 @@ private fun ModulesScreen(state: GuardianState, repository: GuardianRepository) 
     Column {
         ChoiceRow(ModuleGroup.entries.map { it to it.name.lowercase().replaceFirstChar(Char::uppercase) }, group) { group = it }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text("Each module keeps its own response. Alerts explain evidence and uncertainty.", style = MaterialTheme.typography.bodyMedium) }
+            item { Text("Suspicious findings notify you. Routine sightings stay in History unless you enable their notifications below.", style = MaterialTheme.typography.bodyMedium) }
             items(ModuleId.entries.filter { it.group == group }) { module ->
                 val available = module.status !in setOf(CapabilityStatus.UNAVAILABLE, CapabilityStatus.PLANNED)
                 val config = state.stored.config.modules[module] ?: ModuleConfig(module.defaultEnabled)
@@ -275,6 +275,7 @@ private fun ModulesScreen(state: GuardianState, repository: GuardianRepository) 
                         onCheckedChange = { repository.module(module, it) }, enabled = available, modifier = Modifier.semantics { contentDescription = "${module.title} enabled" }) }
                     Text("${module.status.name.lowercase().replaceFirstChar(Char::uppercase)} · ${module.requirement}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (available) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(ResponseAction.NOTIFY, ResponseAction.ASK).forEach { action -> FilterChip(config.action == action, { repository.module(module, config.enabled, action) }, label = { Text(action.name.lowercase().replaceFirstChar(Char::uppercase)) }) } }
+                    if (available) ToggleSetting("Notify routine observations", "Also notify for informational and low-severity findings, such as nearby presence or routine changes.", config.notifyRoutine) { enabled -> repository.module(module, config.enabled, notifyRoutine = enabled) }
                     if (module.authenticityCheck) Text("Trust exceptions do not suppress this security check.", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -356,6 +357,11 @@ private fun PermissionsScreen(permissions: Map<String, Boolean>, onRequest: () -
 private fun DiagnosticsScreen(state: GuardianState, onExport: () -> Unit) = ScreenColumn {
     val d = state.diagnostics
     PageTitle("Diagnostics", "Measured observations and requested work for this session.")
+    state.storageFailureCode?.let { code -> InfoCard("Saved data") {
+        Detail("Load stage", state.storageFailureStage ?: "Unknown")
+        Detail("Failure code", code)
+        Text("The original stored data is preserved. This code distinguishes a loading or validation failure from an encryption failure.", style = MaterialTheme.typography.bodySmall)
+    } }
     InfoCard("Scan activity") {
         Detail("BLE results received", d.bleResults.toString()); Detail("Wi-Fi results received", d.wifiResults.toString()); Detail("System Wi-Fi batches", d.systemWifiBatches.toString()); Detail("Supplemental scans", d.supplementalScans.toString())
         Detail("Requested scan time", "${d.scanMillis / 1000} s"); Detail("Duplicates", d.duplicates.toString()); Detail("Stale results", d.staleResults.toString()); Detail("Passive location updates", d.locationUpdates.toString()); Detail("Processing time", "${d.processingMicros / 1000} ms")

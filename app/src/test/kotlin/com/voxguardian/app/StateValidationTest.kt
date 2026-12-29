@@ -11,6 +11,18 @@ class StateValidationTest {
         val state = StoredState(config = GuardianConfig(locations = listOf(TrustedLocation("home", "Home"))))
         assertEquals(state, StoredStateValidator.decode(gson.toJson(state)))
     }
+    @Test fun oldModuleSettingsDefaultToQuietRoutineObservations() {
+        val legacy = gson.toJsonTree(StoredState()).asJsonObject
+        val module = legacy.getAsJsonObject("config").getAsJsonObject("modules").getAsJsonObject("TRACKERS")
+        module.remove("notifyRoutine")
+        module.addProperty("action", "ASK")
+        val restored = StoredStateValidator.decode(legacy.toString()).config.modules.getValue(ModuleId.TRACKERS)
+        assertFalse(restored.notifyRoutine)
+        assertTrue(restored.enabled)
+        assertEquals(ResponseAction.ASK, restored.action)
+        val optedIn = StoredState(config = GuardianConfig(modules = mapOf(ModuleId.TRACKERS to ModuleConfig(notifyRoutine = true))))
+        assertTrue(StoredStateValidator.decode(gson.toJson(optedIn)).config.modules.getValue(ModuleId.TRACKERS).notifyRoutine)
+    }
     @Test fun maliciousOrNullSettingsAreRejectedBeforeRestore() {
         val valid = gson.toJsonTree(StoredState()).asJsonObject
         val nullConfig = valid.deepCopy().apply { add("config", com.google.gson.JsonNull.INSTANCE) }

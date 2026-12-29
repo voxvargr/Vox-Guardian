@@ -50,3 +50,24 @@ VoxGuardian-*.json
 /git_init.bat
 /list_avds.bat
 /verify_bg.bat
+
+# Shared Android APK release automation
+.gradle/
+**/build/
+local.properties
+key.properties
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+.codex-attachments/
+*.apk
+*.aab
+
+.codex-remote-attachments/

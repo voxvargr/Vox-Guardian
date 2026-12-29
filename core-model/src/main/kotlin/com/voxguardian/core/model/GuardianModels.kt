@@ -94,7 +94,11 @@ enum class ModuleId(
     PROFILE_SHARING("Bluetooth sharing and security state", "Contacts/message access, encryption keys and general downgrade events are not exposed reliably.", ModuleGroup.BLUETOOTH, "Validated vendor or privileged event source", CapabilityStatus.UNAVAILABLE, false)
 }
 
-data class ModuleConfig(val enabled: Boolean = true, val action: ResponseAction = ResponseAction.NOTIFY)
+data class ModuleConfig(
+    val enabled: Boolean = true,
+    val action: ResponseAction = ResponseAction.NOTIFY,
+    val notifyRoutine: Boolean = false
+)
 
 data class ScanPolicy(
     val unfamiliarIntervalSeconds: Int = 120,

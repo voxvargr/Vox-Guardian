@@ -34,11 +34,11 @@ Status describes this implementation, not the entire Android platform. **Partial
 | Certificate change awareness | Partial | Trust-store change event; no comprehensive certificate inventory/profile verification |
 | Drone Remote ID | Experimental | Bounded BLE Basic ID parser including supported message packs; Wi-Fi beacon/NAN receivers not implemented |
 | General NFC security monitoring | Unavailable | No public general transaction surveillance interface |
-| Per-module actions / Ask notification | Implemented | Notify/Ask with details, ignore and explicit trust; passive observations cannot disconnect |
+| Per-module actions / notifications | Implemented | MEDIUM/HIGH notifications by default; routine INFO/LOW opt-in per module. One active card per module/device or scope; silent repeats, severity escalation can alert again. Notify/Ask with details and ignore; Add to whitelist requires confirmation and current fingerprint. API 37 notification/confirmation tests passed; physical/OEM acceptance outstanding; passive observations cannot disconnect |
 | Automatic disconnect | Unavailable | No validated safe targeted provider; UI does not offer it; imported DISCONNECT falls back to Ask |
 | Global / location / temporary trust and watchlists | Implemented | Composite evidence and user confirmation; authenticity/downgrade exceptions cannot be suppressed; trust never inferred from learning |
-| Encrypted private storage / retention / deletion | Implemented | Keystore AES-GCM, HMAC pseudonyms, atomic bounded snapshot; corruption fails closed |
-| Evidence / diagnostics / encrypted backup | Implemented | Explicit SAF export; redacted evidence; passphrase authenticated backups; cross-install trust identifiers need re-confirmation |
+| Encrypted private storage / retention / deletion | Implemented | Keystore AES-GCM, HMAC pseudonyms, atomic bounded snapshot; full-state reader/writer budgets aligned and writes preflighted; errors preserve ciphertext and fail closed. API 37 reproduced the 0.1.1 capacity failure, then verified recovery and both keys across an in-place 0.1.2 upgrade; phone-specific cause unconfirmed |
+| Evidence / diagnostics / encrypted backup | Implemented | Explicit SAF export; redacted evidence and diagnostics v2 with sanitized storage-failure stage/code; passphrase authenticated backups; cross-install trust identifiers need re-confirmation |
 | Signature database / import / export / rollback / disable | Implemented | Bounded data-only validated rules and provenance; no executable rules; no automatic downloads |
 | Signed offline database imports | Implemented | Separately pinned P-256 publisher key, SHA256withECDSA exact-byte authentication, bounded data-only payload; no automatic downloads |
 | Public database release channel | Planned | No published update channel, publisher key custody or automatic update/replay policy; automatic updates disabled |

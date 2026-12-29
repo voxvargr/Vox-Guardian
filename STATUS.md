@@ -1,39 +1,13 @@
-# STATUS
+# Status
 
-**Last updated: 2026-11-27 (Lumo session)**
+Last updated: 2026-12-06.
 
-## Current state: WORKABLE BUILD READY FOR PHONE TESTING
+Vox Guardian **0.1.2** is built and delivered to the user's Pixel through Taildrop. Saved APK: `VoxGuardian-0.1.2-debug.apk` (version code 3). No physical app installation or data/key reset was performed.
 
-`app/build/outputs/apk/debug/app-debug.apk` (26.9 MB) — buildable, 114/114 unit tests green.
+The week-of-use export review found mostly routine tracker sightings and repeated Wi-Fi encounter findings. The update keeps INFO/LOW findings in History by default, preserves MEDIUM/HIGH notifications, and updates one active card per module/device or scope. Device cards offer **Add to whitelist**, followed by an explicit confirmation popup. Current identity evidence is rechecked before saving, and authentication/downgrade exceptions remain active. Fresh Wi-Fi scans now provide the composite profile needed for explicit whitelist matching.
 
-## What to test first on your phone
+The 0.1.2 repair addresses a startup reader limit that rejected valid accumulated history after successful decryption. It also reports sanitized failure stages/codes and validates future writes against reader limits. The exact old APK reproduced the error on the selected API 37 emulator; updating it in place to 0.1.2 recovered 5,000 observations and 800 device records plus settings, whitelist and saved evidence while retaining both existing Keystore keys. The phone's specific original exception remains unconfirmed.
 
-1. **Install & launch**: `adb install -r app/build/outputs/apk/debug/app-debug.apk` or copy the APK over.
-   Expect: dashboard renders, permission flow (Nearby devices, Location incl. background,
-   Notifications) works.
-2. **Start monitoring** from the dashboard. Expect: persistent notification appears,
-   BLE scanning begins, nearby devices populate the Devices tab.
-3. **Manual sweep**: triggers a high-frequency window (~60s).
-4. **Fake a tracker test (no hardware needed)**: Settings → Detection database → import a
-   custom JSON rule matching a device you own (see docs/SIGNATURE_DATABASE.md template),
-   or just observe your own paired earbuds/phone accessories being inventoried.
-5. **Stationary baseline**: leave monitoring on at home ≥3 days to mature the new baseline.
+Required build, all 137 JVM tests and lint passed. All 20 ordinary instrumentation tests passed on the explicitly selected Android 17/API 37 emulator; the explicit upgrade fixture was skipped in that ordinary run and its three phases each passed separately. APK signature/alignment and saved-file hash checks passed. See `TESTING.md`, `docs/STORAGE_RECOVERY_2026-12-06.md` and `docs/NOTIFICATION_REVIEW_2026-12-06.md` for evidence and limits.
 
-## Known open items (none block phone testing)
-
-- UI walkthrough on emulator was interrupted mid-run (screenshots exist in outputs/) — no
-  functional blockers expected; report anything odd you see.
-- Root/Shizuku paths are implemented but untested on real hardware.
-- Battery: no data until your 24h baseline run.
-- Remote ID drone path: new; exercised by unit tests only until real drones fly by.
-
-## Blocked on you
-
-Nothing currently. All remaining acceptance items need YOUR hardware (phone, trackers,
-rooted device, Tailscale) which is exactly the testing phase requested.
-
-## Suggested test order
-
-Per ROADMAP.md "Required before reliable-product acceptance" — the 24h/72h battery test
-first (target: ≤2pp/day extra), then tracker validation with any Find My/SmartTag/Tile
-hardware you own, then root/Shizuku if applicable.
+Physical tracker accuracy, RF coverage, OEM background/notification behavior, root/Shizuku compatibility, Tailscale compatibility and calibrated 24/72-hour battery overhead remain acceptance items. Redacted exported events do not establish installed APK provenance or prove malicious activity, and synthetic rules/imports do not establish hardware verification.

@@ -101,8 +101,10 @@ class GuardianEngine(private val signatures: SignatureDatabase = SignatureDataba
         if (isRadio && (obs.identityKey != null || obs.address != null)) {
             val key = obs.identityKey ?: (if (obs.source == ObservationSource.WIFI) "wifi:" else "bt:") + obs.address
             val old = inventory[key]
-            val structuralEvidence = obs.manufacturerData.isNotEmpty() || obs.serviceUuids.isNotEmpty() || obs.serviceData.isNotEmpty()
-            val fingerprint = if (!structuralEvidence && old != null) old.fingerprint else fingerprint(obs)
+            val hasWifiEvidence = obs.source == ObservationSource.WIFI && !obs.name.isNullOrBlank() && !obs.attributes["capabilities"].isNullOrBlank()
+            val structuralEvidence = hasWifiEvidence || obs.manufacturerData.isNotEmpty() || obs.serviceUuids.isNotEmpty() || obs.serviceData.isNotEmpty()
+            // A Wi-Fi scan must supply its composite evidence again; hidden/partial results cannot inherit trust.
+            val fingerprint = if (obs.source != ObservationSource.WIFI && !structuralEvidence && old != null) old.fingerprint else fingerprint(obs)
             val identification = signatures.classify(obs, config.disabledRuleIds) ?: old?.identification?.takeIf { previous ->
                 !structuralEvidence && previous.ruleId !in config.disabledRuleIds && signatures.rules.any { rule ->
                     rule.id == previous.ruleId && rule.enabled && rule.namePrefix == null && rule.excludeNamePrefixes.none { prefix -> obs.name?.startsWith(prefix, true) == true }
@@ -340,6 +342,14 @@ class GuardianEngine(private val signatures: SignatureDatabase = SignatureDataba
             (trust.locationId == null || trust.locationId == locationId) && (module == null || trust.modules.isEmpty() || module in trust.modules)
 
     private fun fingerprint(obs: GuardianObservation): String {
+        if (obs.source == ObservationSource.WIFI) {
+            val ssid = obs.name?.takeIf { it.isNotBlank() } ?: return ""
+            val capabilities = obs.attributes["capabilities"]?.trim()?.uppercase(Locale.ROOT)?.take(200)
+                ?.takeIf { it.isNotBlank() } ?: return ""
+            // Spoofable scan profile, checked only alongside the exact local identity key and explicit trust.
+            // SSIDs remain case-sensitive; signal strength and channel are not identity evidence.
+            return digest("WIFI\u0000${ssid.length}\u0000$ssid\u0000$capabilities")
+        }
         if (obs.manufacturerData.isEmpty() && obs.serviceUuids.isEmpty() && obs.serviceData.isEmpty()) return if (obs.bonded) digest("bonded-identity") else ""
         // Structural hints only. Never used alone to merge identities or authenticate a device.
         val content = listOf(obs.source.takeUnless { it == ObservationSource.BLUETOOTH_CLASSIC }?.name ?: "BLE",

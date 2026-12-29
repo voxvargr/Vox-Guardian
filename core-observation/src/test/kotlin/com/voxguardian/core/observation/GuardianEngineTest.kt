@@ -30,6 +30,20 @@ class GuardianEngineTest {
         repeat(100) { i -> engine.consume(ble(i * 10L, location = fix(i * 10L, 40.0 + i * .01))) }
         assertTrue(engine.consume(ble(2_000L, location = fix(2_000, 41.0))).events.none { it.module == ModuleId.FOLLOWING })
     }
+    @Test fun whitelistSuppressesFollowingButKeepsAuthenticationWarnings() {
+        val engine = GuardianEngine()
+        val services = setOf(SignatureDatabase.uuid("fe33"))
+        val first = ble(1_000L, location = fix(1_000L, 40.0), services = services)
+        val device = engine.consume(first).device!!
+        val config = GuardianConfig(whitelist = listOf(TrustEntry(device.key, device.fingerprint, "Mine")))
+        listOf(601_000L, 1_201_000L, 1_801_000L).forEachIndexed { i, time ->
+            val result = engine.consume(ble(time, location = fix(time, 40.01 + i * .01), services = services), config)
+            assertTrue(result.events.none { it.module == ModuleId.FOLLOWING })
+        }
+        val warning = engine.consume(ble(1_805_000L, event = "key_missing", connected = true, services = services), config)
+            .events.single { it.module == ModuleId.BLUETOOTH_IDENTITY }
+        assertEquals(Severity.HIGH, warning.severity)
+    }
 
     @Test fun crowdedStationaryLocationDoesNotProveFollowing() {
         val engine = GuardianEngine()

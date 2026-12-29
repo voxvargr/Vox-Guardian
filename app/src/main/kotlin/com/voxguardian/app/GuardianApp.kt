@@ -53,12 +53,13 @@ data class GuardianState(
     val diagnostics: Diagnostics = Diagnostics(), val network: NetworkSnapshot? = null,
     val location: LocationFix? = null, val locationLabel: String = "Unfamiliar / unavailable",
     val storageError: String? = null, val statusMessage: String = "Ready",
+    val storageFailureStage: String? = null, val storageFailureCode: String? = null,
     val privilegeStatus: String = "Standard Android · privileges not requested"
 )
 
 fun Context.guardian() = (applicationContext as GuardianApp).repository
 
-class GuardianRepository(context: Context, val vault: SecureVault = SecureVault(context)) {
+class GuardianRepository(private val context: Context, val vault: SecureVault = SecureVault(context)) {
     private val gson = Gson()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var engine = GuardianEngine()
@@ -72,23 +73,37 @@ class GuardianRepository(context: Context, val vault: SecureVault = SecureVault(
 
     init {
         scope.launch {
+            var stage = "READ"
             try {
                 val existing = vault.read()
+                stage = "VALIDATE"
                 val saved = existing?.let(StoredStateValidator::decode) ?: StoredState()
                 validate(saved)
                 synchronized(lock) {
                     val clean = expire(saved)
-                    engine = rebuild(clean)
-                    mutable.value = mutable.value.copy(stored = clean, devices = engine.devices())
-                    if (existing != null) vault.write(gson.toJson(clean))
+                    stage = "RESTORE"
+                    val restored = rebuild(clean)
+                    if (existing != null) {
+                        stage = "WRITE"
+                        vault.write(StoredStateValidator.encode(clean))
+                    }
+                    engine = restored
+                    mutable.value = mutable.value.copy(stored = clean, devices = restored.devices())
                 }
-            } catch (_: Exception) {
-                mutable.value = mutable.value.copy(storageError = "Encrypted storage could not be opened. Data was preserved. Restore a backup or explicitly erase local data.")
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) {
+                storageFailure(stage, error)
             } finally { ready = true }
         }
     }
 
     private fun validate(s: StoredState) = StoredStateValidator.validate(s)
+
+    private fun storageFailure(stage: String, error: Exception) {
+        val failure = StorageLoadFailure.classify(stage, error)
+        update { it.copy(storageError = failure.message, storageFailureStage = failure.stage,
+            storageFailureCode = failure.code, statusMessage = "Storage unavailable") }
+    }
 
     private fun expire(s: StoredState): StoredState {
         val now = System.currentTimeMillis()
@@ -146,13 +161,13 @@ class GuardianRepository(context: Context, val vault: SecureVault = SecureVault(
                         ensureActive()
                         if (mutable.value.storageError != null) return@launch
                         val clean = expire(mutable.value.stored)
+                        vault.write(StoredStateValidator.encode(clean))
                         mutable.value = mutable.value.copy(stored = clean)
-                        vault.write(gson.toJson(clean))
                         generation
                     }
                     synchronized(lock) { if (generation == written) { saveJob = null; return@launch } }
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { update { it.copy(storageError = "Encrypted storage write failed. Monitoring history may not survive restart.") }; return@launch }
+                catch (error: Exception) { storageFailure("WRITE", error); return@launch }
             }
         }
     }
@@ -177,14 +192,30 @@ class GuardianRepository(context: Context, val vault: SecureVault = SecureVault(
         result.events.forEach { onEvent?.invoke(it) }
     }
 
-    fun module(id: ModuleId, enabled: Boolean, action: ResponseAction? = null) = edit { s ->
-        s.copy(config = s.config.copy(modules = s.config.modules + (id to ModuleConfig(enabled, action ?: s.config.action(id)))))
+    fun module(id: ModuleId, enabled: Boolean, action: ResponseAction? = null, notifyRoutine: Boolean? = null) = edit { s ->
+        val previous = s.config.modules[id] ?: ModuleConfig(id.defaultEnabled)
+        s.copy(config = s.config.copy(modules = s.config.modules + (id to previous.copy(
+            enabled = enabled, action = action ?: previous.action, notifyRoutine = notifyRoutine ?: previous.notifyRoutine))))
     }
 
     fun trust(device: DeviceRecord, minutes: Int? = null, locationId: String? = null, watch: Boolean = false, label: String = device.name ?: device.identification?.label ?: "Trusted device") = edit { s ->
         val entry = TrustEntry(device.key, device.fingerprint, label, device.bonded, locationId,
             minutes?.let { System.currentTimeMillis() + it * 60_000L }, watchlisted = watch)
         s.copy(config = s.config.copy(whitelist = s.config.whitelist.filterNot { it.deviceKey == device.key && it.locationId == locationId } + entry))
+    }
+
+    /** Revalidate notification evidence and save the explicit confirmation under one repository lock. */
+    internal fun confirmNotificationTrust(eventId: String, deviceKey: String, expectedFingerprint: String): Boolean = synchronized(lock) {
+        if (!ready || mutable.value.storageError != null || expectedFingerprint.isBlank()) return@synchronized false
+        val current = expire(mutable.value.stored)
+        if (current.events.none { it.id == eventId && it.deviceKey == deviceKey }) return@synchronized false
+        val device = current.devices.firstOrNull { it.key == deviceKey && it.fingerprint == expectedFingerprint }
+            ?: return@synchronized false
+        val label = (device.name ?: device.identification?.label)?.takeIf { it.isNotBlank() }?.take(160) ?: "Trusted device"
+        val entry = TrustEntry(device.key, device.fingerprint, label, bonded = device.bonded)
+        edit { saved -> saved.copy(config = saved.config.copy(whitelist = saved.config.whitelist
+            .filterNot { it.deviceKey == device.key && it.locationId == null } + entry)) }
+        true
     }
 
     fun untrust(key: String) = edit { it.copy(config = it.config.copy(whitelist = it.config.whitelist.filterNot { t -> t.deviceKey == key })) }
@@ -230,11 +261,21 @@ class GuardianRepository(context: Context, val vault: SecureVault = SecureVault(
                 "evidenceCount" to it.evidence.size, "deviceReference" to it.deviceKey?.let { k -> vault.pseudonym("export", k) }, "saved" to it.saved) }))
     }
 
-    fun exportDiagnostics(): String = gson.toJson(mapOf("format" to "VoxGuardian diagnostics v1", "diagnostics" to state.value.diagnostics.copy(message = "Details redacted", scheduleReason = "Context redacted"),
-        "androidApi" to android.os.Build.VERSION.SDK_INT, "modulesEnabled" to state.value.stored.config.modules.filterValues { it.enabled }.keys.map { it.name }))
+    fun exportDiagnostics(): String = synchronized(lock) {
+        val snapshot = mutable.value
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        gson.toJson(mapOf("format" to "VoxGuardian diagnostics v2",
+            "appVersion" to info.versionName, "appVersionCode" to info.longVersionCode,
+            "diagnostics" to snapshot.diagnostics.copy(message = "Details redacted", scheduleReason = "Context redacted"),
+            "androidApi" to android.os.Build.VERSION.SDK_INT,
+            "storage" to mapOf("initializationComplete" to ready, "available" to (ready && snapshot.storageError == null),
+                "failureStage" to snapshot.storageFailureStage, "failureCode" to snapshot.storageFailureCode),
+            "modulesEnabled" to snapshot.stored.config.modules.filterValues { it.enabled }.keys.map { it.name }))
+    }
     fun backup(passphrase: CharArray): ByteArray = synchronized(lock) {
         require(ready && mutable.value.storageError == null) { "Encrypted storage is not ready" }
-        SecureVault.encryptBackup(gson.toJson(expire(mutable.value.stored)), passphrase)
+        SecureVault.encryptBackup(StoredStateValidator.encode(expire(mutable.value.stored)), passphrase)
     }
     fun restore(bytes: ByteArray, passphrase: CharArray) {
         val imported = StoredStateValidator.decode(SecureVault.decryptBackup(bytes, passphrase))
@@ -244,7 +285,7 @@ class GuardianRepository(context: Context, val vault: SecureVault = SecureVault(
             val clean = expire(imported.copy(monitoringRequested = false, lastDatabaseSignatureVerified = false))
             val replacement = rebuild(clean)
             saveJob?.cancel(); saveJob = null
-            vault.write(gson.toJson(clean))
+            vault.write(StoredStateValidator.encode(clean))
             engine = replacement
             mutable.value = GuardianState(stored = clean, devices = engine.devices(), statusMessage = "Encrypted backup restored")
         }
@@ -265,7 +306,7 @@ class GuardianRepository(context: Context, val vault: SecureVault = SecureVault(
         val clean = expire(mutable.value.stored)
         engine.expireBefore(System.currentTimeMillis() - clean.observationRetentionDays * 86_400_000L)
         val updated = clean.copy(devices = engine.devices())
-        vault.write(gson.toJson(updated))
+        vault.write(StoredStateValidator.encode(updated))
         mutable.value = mutable.value.copy(stored = updated, devices = updated.devices)
     }
 

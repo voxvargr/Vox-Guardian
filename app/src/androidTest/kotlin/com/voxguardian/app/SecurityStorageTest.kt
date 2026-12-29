@@ -69,6 +69,31 @@ class SecurityStorageTest {
         assertArrayEquals(damaged, file.readBytes())
     }
 
+    @Test fun startupSeparatesDecryptedValidationFailureFromAuthenticationFailureAndPreservesData() {
+        val invalid = "{\"theme\":null}"
+        vault.write(invalid)
+        val file = File(directory, "guardian.v1.enc")
+        val original = file.readBytes()
+        val invalidRepo = GuardianRepository(context, vault).also { repositories += it }
+        await { invalidRepo.ready }
+        assertEquals("VALIDATE", invalidRepo.state.value.storageFailureStage)
+        assertEquals("STATE_INVALID", invalidRepo.state.value.storageFailureCode)
+        assertArrayEquals(original, file.readBytes())
+        assertEquals(invalid, vault.read())
+        invalidRepo.close()
+
+        vault.write(gson.toJson(StoredState()))
+        val damaged = file.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        file.writeBytes(damaged)
+        val unauthenticatedRepo = GuardianRepository(context, vault).also { repositories += it }
+        await { unauthenticatedRepo.ready }
+        assertEquals("READ", unauthenticatedRepo.state.value.storageFailureStage)
+        assertEquals("AUTHENTICATION_FAILED", unauthenticatedRepo.state.value.storageFailureCode)
+        unauthenticatedRepo.observe(GuardianObservation(ObservationSource.BLE, address = "must-not-replace-history"))
+        assertArrayEquals(damaged, file.readBytes())
+        assertTrue(unauthenticatedRepo.state.value.stored.observations.isEmpty())
+    }
+
     @Test fun interruptedAtomicWriteRecoversBackupInsteadOfDefaulting() {
         vault.write("surviving-history")
         val file = File(directory, "guardian.v1.enc")

@@ -13,12 +13,23 @@ import java.io.StringReader
 /** Authenticated bytes still need schema validation: a user can import an invalid backup. */
 internal object StoredStateValidator {
     private val gson = Gson()
+    // Retained observations and device signal histories exceed the smaller signature-import budget.
+    // This remains bounded by the 8 MiB encrypted envelope and the validated collection limits.
+    private const val MAX_STATE_NODES = 2_000_000
     fun decode(json: String): StoredState {
-        val tree = BoundedJson.parse(json, SecureVault.MAX_BYTES)
+        val tree = BoundedJson.parse(json, SecureVault.MAX_BYTES, MAX_STATE_NODES, objectRoot = true)
         require(tree.isJsonObject) { "Backup must contain a settings object" }
         val state = gson.fromJson(tree, StoredState::class.java)
         validate(state)
         return state
+    }
+
+    /** Every production write must satisfy the same limits as a later restart/restore. */
+    fun encode(state: StoredState): String {
+        validate(state)
+        return gson.toJson(state).also {
+            BoundedJson.preflight(it, SecureVault.MAX_BYTES, MAX_STATE_NODES, objectRoot = true)
+        }
     }
 
     fun validate(s: StoredState) {
@@ -132,18 +143,28 @@ internal object SignatureEnvelope {
     }
 }
 
+internal class JsonComplexityException(val limit: String) : IllegalArgumentException("JSON complexity limit exceeded")
+
 internal object BoundedJson {
+    private const val DEFAULT_MAX_NODES = 150_000
     private val nullable = setOf("address", "name", "rssi", "location", "network", "event", "identityKey", "ssid", "bssid",
         "gateway", "gatewayMac", "proxy", "vpnActive", "privateDnsActive", "captivePortal", "bandMhz", "latitude", "longitude",
         "locationId", "expiresAt", "smoothedRssi", "identification", "deviceKey", "manufacturerId", "serviceUuid", "payloadHex", "maskHex", "namePrefix")
-    fun parse(json: String, maxBytes: Int): JsonElement {
+    fun parse(json: String, maxBytes: Int, maxNodes: Int = DEFAULT_MAX_NODES, objectRoot: Boolean = false): JsonElement {
+        preflight(json, maxBytes, maxNodes, objectRoot)
+        return JsonReader(StringReader(json)).apply { strictness = Strictness.STRICT }.use(JsonParser::parseReader)
+    }
+
+    fun preflight(json: String, maxBytes: Int, maxNodes: Int = DEFAULT_MAX_NODES, objectRoot: Boolean = false) {
+        require(maxNodes in 1..2_000_000)
         require(json.length <= maxBytes && json.toByteArray(Charsets.UTF_8).size <= maxBytes) { "Import exceeds its size limit" }
         // Bound the token stream BEFORE Gson allocates a tree. Strict JSON syntax alone
         // does not cap nesting, object count or duplicate names in Gson 2.11.
         var nodes = 0
         val preflight = JsonReader(StringReader(json)).apply { strictness = Strictness.STRICT }
         fun consume(depth: Int, field: String? = null) {
-            require(depth <= 24 && ++nodes <= 150_000) { "Import is too deeply nested or complex" }
+            if (depth > 24) throw JsonComplexityException("DEPTH")
+            if (++nodes > maxNodes) throw JsonComplexityException("NODES")
             when (preflight.peek()) {
                 JsonToken.BEGIN_ARRAY -> {
                     preflight.beginArray()
@@ -178,9 +199,9 @@ internal object BoundedJson {
             }
         }
         preflight.use {
+            if (objectRoot) require(it.peek() == JsonToken.BEGIN_OBJECT) { "Saved state must be an object" }
             consume(0)
             require(it.peek() == JsonToken.END_DOCUMENT) { "Trailing JSON content" }
         }
-        return JsonReader(StringReader(json)).apply { strictness = Strictness.STRICT }.use(JsonParser::parseReader)
     }
 }

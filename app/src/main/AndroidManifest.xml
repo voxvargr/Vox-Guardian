@@ -31,6 +31,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".NotificationTrustActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.VoxGuardian.NotificationConfirmation" />
         <service android:name=".MonitoringService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".RetentionJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".GuardianTile" android:exported="true" android:label="Vox Guardian" android:icon="@drawable/ic_guardian" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

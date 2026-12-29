@@ -23,6 +23,8 @@ import com.voxguardian.core.observation.SignatureDatabase
 import com.voxguardian.core.observation.WifiRemoteIdParser
 import com.voxguardian.core.model.RemoteIdBasicId
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -72,7 +74,18 @@ class MonitoringService : Service() {
             if (repo.state.value.storageError != null) { stopSelf(); return@launch }
             repo.edit { it.copy(monitoringRequested = true) }
             repo.update { it.copy(monitoring = true, diagnostics = it.diagnostics.copy(startedAt = System.currentTimeMillis(), batteryStartPercent = battery(), batteryNowPercent = battery())) }
-            repo.onEvent = { event -> if (event.severity.ordinal >= Severity.MEDIUM.ordinal) suspiciousUntil = System.currentTimeMillis() + repo.state.value.stored.config.scan.suspiciousTimeoutSeconds * 1000L; notifyEvent(event) } // Ordinary INFO/LOW findings never accelerate scanning
+            val notifications = EventNotifications(this@MonitoringService)
+            runCatching { notifications.reconcile(repo.state.value.stored.events, repo.state.value.stored.config) }
+            repo.onEvent = { event ->
+                if (event.severity.ordinal >= Severity.MEDIUM.ordinal) suspiciousUntil = System.currentTimeMillis() + repo.state.value.stored.config.scan.suspiciousTimeoutSeconds * 1000L
+                runCatching { notifications.post(event, repo.state.value.stored.config,
+                    repo.state.value.devices.firstOrNull { it.key == event.deviceKey }?.fingerprint) }
+            }
+            launch {
+                repo.state.map { it.stored.config }.distinctUntilChanged().collect { config ->
+                    runCatching { notifications.reconcile(repo.state.value.stored.events, config) }
+                }
+            }
             handler.post { registerSources() }
             loop = launch { scanLoop() }
         }
@@ -538,23 +551,6 @@ class MonitoringService : Service() {
     private fun ongoing(text: String) = NotificationCompat.Builder(this, "monitoring").setSmallIcon(com.voxguardian.app.R.drawable.ic_guardian)
         .setContentTitle("Vox Guardian monitoring").setContentText(text).setOngoing(true).setContentIntent(openIntent())
         .addAction(0, "Stop", PendingIntent.getService(this, 1, Intent(this, MonitoringService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)).build()
-    private fun notifyEvent(event: ThreatEvent) {
-        val builder = NotificationCompat.Builder(this, "events").setSmallIcon(com.voxguardian.app.R.drawable.ic_guardian)
-            .setContentTitle(event.title).setContentText(event.explanation).setStyle(NotificationCompat.BigTextStyle().bigText(event.explanation))
-            .setContentIntent(openIntent()).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(NotificationCompat.Builder(this, "events").setSmallIcon(com.voxguardian.app.R.drawable.ic_guardian)
-                .setContentTitle("Vox Guardian").setContentText("Security observation. Unlock to inspect details.").build())
-        if (event.action == ResponseAction.ASK) {
-            listOf("Ignore event" to "ignore", "Ignore 1 hour" to "temporary", "Whitelist" to "trust").forEachIndexed { i, (label, action) ->
-                val fingerprint = repo.state.value.devices.firstOrNull { it.key == event.deviceKey }?.fingerprint
-                val pi = PendingIntent.getBroadcast(this, event.id.hashCode() + i, Intent(this, EventActionReceiver::class.java)
-                    .setData(Uri.parse("voxguardian://event/${event.id}/$action"))
-                    .setAction(action).putExtra("event", event.id).putExtra("key", event.deviceKey).putExtra("fingerprint", fingerprint), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                builder.addAction(NotificationCompat.Action.Builder(0, label, pi).setAuthenticationRequired(true).build())
-            }
-        }
-        runCatching { getSystemService(NotificationManager::class.java).notify(event.id.hashCode(), builder.build()) }
-    }
 
     override fun onDestroy() {
         stopping = true

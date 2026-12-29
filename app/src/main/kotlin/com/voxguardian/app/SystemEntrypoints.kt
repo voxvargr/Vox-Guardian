@@ -1,6 +1,5 @@
 package com.voxguardian.app
 
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.*
 import android.os.Handler
@@ -40,9 +39,9 @@ class EventActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             "ignore" -> repo.ignoreEvent(event)
             "temporary" -> device?.let { repo.trust(it, minutes = 60) }
-            "trust" -> device?.let { repo.trust(it) }
+            else -> return // Whitelisting requires the confirmation activity, including for old cards.
         }
-        context.getSystemService(NotificationManager::class.java).cancel(event.hashCode())
+        runCatching { EventNotifications(context).cancel(storedEvent) }
     }
 }
 
